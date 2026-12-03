@@ -153,7 +153,9 @@ grouped by cycle (segment), player choices, and exact replay of a whole bet from
 each cycle's snapshot. Press `?` in the panel for the keyboard shortcuts. Use
 `go run ./cmd/dev -addr :5810 -open=false` for another port or no browser, and
 `go run ./cmd/dev -lang zh` for Chinese as the default UI language; "EN / 中" at
-the top right of the panel switches between English and Chinese.
+the top right of the panel switches between English and Chinese. Use
+`go run ./cmd/dev -rounds 200` for 200 bets per Spin by default (1 to 10000; the
+panel remembers the count of your last Spin).
 
 - `cmd/dev` follows `cmd/exp`: the variables at the top are the injection
   points. `pLab` is `engine.NewForDev` (assembled with `problab.New`,
