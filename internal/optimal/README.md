@@ -7,27 +7,27 @@ const optimalDir = "internal/optimal"
 optimalOption problab.ProblabOption = problab.WithOptimalDir(optimalDir)
 ```
 
-Each game opts in per-config, under `optimal_setting` in its `internal/configs/*.yaml`, with paths relative to this root. The compatible shorthand lists one pair per bet mode, in bet-mode order:
-
-```yaml
-optimal_setting:
-  use_optimal: true
-  gachas:
-    - gacha/game_0/mode_0/<id>/gacha.json.zst
-  seed_bank:
-    - gacha/game_0/mode_0/<id>/seed_bank.bin
-```
-
-Any game can instead list its pairs under `modes`, one entry per bet mode (`modes` excludes `gachas` and `seed_bank`). `start` is the initial segment's pair, and is all a single-segment game needs. A choice game adds `after`, keyed by entry value (`ChooseNext[Choice]`); every entry the game offers must be listed. `{dist: null, bank: null}` runs that segment on the machine RNG:
+Each game opts in per-config, under `optimal_setting` in its `internal/configs/*.yaml`, with paths relative to this root. `modes` lists one entry per bet mode, in bet-mode order. `start` is the initial segment's pair, and is all a single-segment game needs:
 
 ```yaml
 optimal_setting:
   use_optimal: true
   modes:
-    - start: {dist: gacha/game_3/mode_0/<id>/gacha.json.zst, bank: gacha/game_3/mode_0/<id>/seed_bank.bin}
+    - start:
+        dist: gacha/game_0/mode_0/<id>/gacha.bin
+        bank: gacha/game_0/mode_0/<id>/seed_bank.bin
+```
+
+A choice game adds `after`, keyed by entry value (`ChooseNext[Choice]`); every entry the game offers must be listed. `{dist: null, bank: null}` runs that segment (or a whole bet mode, as its `start`) on the machine RNG:
+
+```yaml
+optimal_setting:
+  use_optimal: true
+  modes:
+    - start: {dist: gacha/game_3/mode_0/<id>/gacha.bin, bank: gacha/game_3/mode_0/<id>/seed_bank.bin}
       after:
         3: {dist: null, bank: null}
-        7: {dist: gacha/game_3/mode_0/<id7>/gacha.json.zst, bank: gacha/game_3/mode_0/<id7>/seed_bank.bin}
+        7: {dist: gacha/game_3/mode_0/<id7>/gacha.bin, bank: gacha/game_3/mode_0/<id7>/seed_bank.bin}
 ```
 
 ## Directory layout
@@ -40,7 +40,7 @@ optimal/
     game_0/
       mode_0/
         <id>/
-          gacha.json.zst      # zstd-compressed probability/alias description
+          gacha.bin           # alias table over the seed bank, read-only mmap
           seed_bank.bin       # deterministic replay seeds, read-only mmap
           opt_cfg.yaml        # the exact opt_cfg.yaml that produced the pair
 ```
@@ -67,11 +67,11 @@ Treat this file as the single source of truth for "what generated this."
 /internal/optimal/**/*.bin
 ```
 
-So `gacha.json.zst` and `seed_bank.bin` are **not** committed — they're large (a full seed bank can run into the hundreds of MB), fully regenerable from the retained yaml, and `seed_bank.bin` in particular carries replayable PRNG snapshot data that doesn't need to sit in version-control history. Only each retained `opt_cfg.yaml` and this `README.md` are tracked.
+So `gacha.bin` and `seed_bank.bin` are **not** committed — they're large (a full seed bank can run into the hundreds of MB), fully regenerable from the retained yaml, and `seed_bank.bin` in particular carries replayable PRNG snapshot data that doesn't need to sit in version-control history. Only each retained `opt_cfg.yaml` and this `README.md` are tracked.
 
 ## Rebuilding / publishing a new pair
 
 1. Put the desired config in place as `cmd/opt/opt_cfg.yaml` (start from a retained `opt_cfg.yaml` if you're reproducing or extending an existing pair), then run `make opt` (or `go run ./cmd/opt`).
 2. `cmd/opt` publishes each successful bet mode to `build/optimizer/gacha/game_<GID>/mode_<N>/<id>/`. The pair is staged, checked with the production loader, and renamed into place; rerunning with the same content reuses the directory.
 3. Copy `build/optimizer/gacha/game_<GID>/mode_<N>/<id>/` into `internal/optimal/gacha/game_<GID>/mode_<N>/<id>/`, then copy the `opt_cfg.yaml` that produced it alongside.
-4. Point the game's config under `internal/configs/` at it: set `use_optimal: true` and list the pair under `gachas`/`seed_bank` (or under `modes` for a choice game).
+4. Point the game's config under `internal/configs/` at it: set `use_optimal: true` and list the pair as the bet mode's `start` under `modes` (and under `after` for a choice game's entries).

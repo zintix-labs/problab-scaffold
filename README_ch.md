@@ -192,7 +192,8 @@ Scaffold 将普通文件目录 `internal/optimal` 作为唯一的 Optimal 结果
 同一套由项目注入的 PRNG Factory、embed 配置与 Logic Registry，但在收集原始游戏结果
 时不会预加载已经发布的结果对。
 
-每个 BetMode 发布为一组 gacha 结果对：一个 `gacha.json.zst` 与一个 `seed_bank.bin`。
+每个 BetMode 发布为一组 gacha 结果对：一个 `gacha.bin`（alias 表）与一个 `seed_bank.bin`
+（供它抽取的 PRNG snapshot）。运行时以只读方式映射这两个文件，直接在上面抽样。
 
 ### Optimizer 由配置文件驱动，不再使用命令行参数
 
@@ -242,7 +243,7 @@ RGS 输出（`rgs-collected`、`rgs-optimized`）以 `cmd/opt/main.go` 的 `useC
    ```text
    build/optimizer/
    |-- gacha/game_1901/mode_<mode>/<id>/
-   |   |-- gacha.json.zst
+   |   |-- gacha.bin
    |   `-- seed_bank.bin
    `-- distribution_mode_<mode>.csv
    ```
@@ -262,25 +263,25 @@ RGS 输出（`rgs-collected`、`rgs-optimized`）以 `cmd/opt/main.go` 的 `useC
    ```yaml
    optimal_setting:
      use_optimal: true
-     gachas:
-       - gacha/game_1901/mode_0/<id>/gacha.json.zst
-     seed_bank:
-       - gacha/game_1901/mode_0/<id>/seed_bank.bin
+     modes:
+       - start:
+           dist: gacha/game_1901/mode_0/<id>/gacha.bin
+           bank: gacha/game_1901/mode_0/<id>/seed_bank.bin
    ```
 
-   多个 BetMode 时，按 BetMode 顺序在两个列表各加一条路径。两个列表长度都必须与
-   `bet_units` 相同：索引 `0` 对应 `bet_units[0]`，索引 `1` 对应 `bet_units[1]`，以此类推。
-
-`gachas`/`seed_bank` 是保留的相容写法。任何游戏也都可以改在 `optimal_setting.modes`
-按 BetMode 列出结果对：`start` 为初始段；选择游戏另以 `after` 按入口值列出续段（续段以
-`plans[].target.input` 收集）。详见 `internal/optimal/README.md`。
+   `modes` 按 BetMode 顺序每个 BetMode 一条：第 `0` 条对应 `bet_units[0]`，第 `1` 条对应
+   `bet_units[1]`，以此类推。`start` 为初始段的结果对；没有结果对的 BetMode 写
+   `start: {dist: null, bank: null}`。选择游戏另以 `after` 按入口值列出续段（续段以
+   `plans[].target.input` 收集）。详见 `internal/optimal/README.md`。
 
 ### PRNG 与 snapshot 相容性
 
 Optimal Seed Bank 保存的是序列化后的 PRNG snapshot，因此 Optimizer 与运行时必须
 使用相容的 PRNG 实现与 snapshot 长度。默认使用 ChaCha20。既有 PCG64 结果对只有在
 项目明确注入相容的 PCG64 Factory 时才能继续运行；修改目录或 YAML 路径不会把 PCG64
-结果对转换为 ChaCha20 结果对。更换 PRNG 实现后必须重新生成输出。
+结果对转换为 ChaCha20 结果对。更换 PRNG 实现后必须重新生成输出。`gacha.bin` 记录了
+产生其 Seed Bank 的 PRNG 的 snapshot 格式，用不同的 PRNG 加载时会在加载阶段失败，
+而不会重放出错误的牌局。
 
 ### 私有输出与部署
 
@@ -290,8 +291,7 @@ Git 默认忽略 `internal/optimal/**` 下生成的文件。Optimal 输出可能
 
 如果组织明确要在私有仓库中管理结果对，请从 `.gitignore` 移除对应的
 `internal/optimal` 规则，并使用 Git LFS 或其他大文件存储方案。GitHub 私有仓库仍有
-一般的单文件大小限制。`.zst` 还会被全局 `*.zst` 规则忽略；要追踪这些输出，也必须
-移除或覆盖该规则。切勿将具有商业价值的 Optimal 数据提交到公开仓库。
+一般的单文件大小限制。切勿将具有商业价值的 Optimal 数据提交到公开仓库。
 
 ---
 
@@ -307,7 +307,7 @@ Git 默认忽略 `internal/optimal/**` 下生成的文件。Optimal 输出可能
   的情况下完成收集。
 - 已发布的 gacha 结果对存放在
   `internal/optimal/gacha/game_<gid>/mode_<mode>/<id>/`。
-- Optimal 文件使用普通文件而非 embed，使 Seed Bank 在支持的平台上可以只读 mmap。
+- Optimal 文件使用普通文件而非 embed，使 gacha 与 Seed Bank 在支持的平台上可以只读 mmap。
 - Optimizer 运行只由 embed 的 `cmd/opt/opt_cfg.yaml` 定义，二进制不接受任何
   flag。收集 tag 位于 `internal/tags/`，`Catalog` 将每个
   `spec.GID` 映射到其 tag 判定函数。

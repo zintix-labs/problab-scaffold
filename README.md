@@ -186,8 +186,9 @@ calls `engine.NewForOptimizer()` instead: it uses the same project-owned PRNG
 factory, embedded configs, and logic registry, but deliberately does not
 preload a published pair while collecting raw game results.
 
-Each bet mode is published as a gacha pair: one `gacha.json.zst` and one
-`seed_bank.bin`.
+Each bet mode is published as a gacha pair: one `gacha.bin` (the alias table)
+and one `seed_bank.bin` (the PRNG snapshots it picks from). The runtime maps
+both read-only and samples them in place.
 
 ### The optimizer is configured, not invoked with flags
 
@@ -239,7 +240,7 @@ drops it.
    ```text
    build/optimizer/
    |-- gacha/game_1901/mode_<mode>/<id>/
-   |   |-- gacha.json.zst
+   |   |-- gacha.bin
    |   `-- seed_bank.bin
    `-- distribution_mode_<mode>.csv
    ```
@@ -261,20 +262,18 @@ drops it.
    ```yaml
    optimal_setting:
      use_optimal: true
-     gachas:
-       - gacha/game_1901/mode_0/<id>/gacha.json.zst
-     seed_bank:
-       - gacha/game_1901/mode_0/<id>/seed_bank.bin
+     modes:
+       - start:
+           dist: gacha/game_1901/mode_0/<id>/gacha.bin
+           bank: gacha/game_1901/mode_0/<id>/seed_bank.bin
    ```
 
-   For multiple bet modes, add one path to each list in bet-mode order. Both
-   lists must have the same length as `bet_units`: index `0` maps to
-   `bet_units[0]`, index `1` maps to `bet_units[1]`, and so on.
-
-`gachas`/`seed_bank` is the compatible shorthand. Any game can instead list its
-pairs under `optimal_setting.modes`, one entry per bet mode: `start` for the
-initial segment and, for a choice game, `after` keyed by entry value (collected
-with `plans[].target.input`). See `internal/optimal/README.md`.
+   `modes` has one entry per bet mode, in bet-mode order: entry `0` maps to
+   `bet_units[0]`, entry `1` to `bet_units[1]`, and so on. `start` is the
+   initial segment's pair; a bet mode without one writes
+   `start: {dist: null, bank: null}`. A choice game adds `after`, keyed by entry
+   value (collected with `plans[].target.input`). See
+   `internal/optimal/README.md`.
 
 ### PRNG and snapshot compatibility
 
@@ -283,7 +282,9 @@ runtime must therefore use compatible PRNG implementations and snapshot sizes.
 The default is ChaCha20. Existing PCG64 pairs can continue to run only when the
 project explicitly injects the compatible PCG64 factory; changing the directory
 or YAML path does not convert a PCG64 pair into a ChaCha20 pair. Regenerate the
-output after changing PRNG implementation.
+output after changing PRNG implementation. `gacha.bin` records the snapshot
+format of the PRNG that produced its seed bank, so a pair loaded with a
+different PRNG fails at load instead of replaying the wrong games.
 
 ### Private outputs and deployment
 
@@ -296,8 +297,7 @@ pairs into `internal/optimal` during deployment.
 If your organization intentionally versions pairs in a private repository,
 remove the corresponding `internal/optimal` rules from `.gitignore` and use Git
 LFS or another large-file storage system. Private GitHub repositories retain the
-normal per-file size limit. `.zst` files are also covered by the global `*.zst`
-ignore rule, so that rule must be removed or overridden before tracking them.
+normal per-file size limit.
 Never commit proprietary Optimal data to a public repository.
 
 ## Quick architecture notes
@@ -311,7 +311,7 @@ Never commit proprietary Optimal data to a public repository.
 - Published gacha pairs live under
   `internal/optimal/gacha/game_<gid>/mode_<mode>/<id>/`.
 - Optimal files are regular files rather than embedded assets, allowing
-  read-only mmap of seed banks on supported platforms.
+  read-only mmap of gachas and seed banks on supported platforms.
 - Optimizer runs are defined only by the embedded `cmd/opt/opt_cfg.yaml`; the
   binary takes no flags. Collection tags live in
   `internal/tags/`, where `Catalog` maps each `spec.GID` to its
